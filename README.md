@@ -48,6 +48,29 @@
 - **AI 문장 평가** · 작성한 문장을 비동기로 평가하고 결과를 화면에서 확인합니다.
 - **이야기 이어 쓰기와 책** · 다른 사용자의 문장을 바탕으로 이야기를 이어 작성하고 완성된 책을 열어 봅니다.
 
+### 이용 흐름
+
+1. 오늘의 단어를 확인하고 문장을 작성합니다. 초안을 저장하거나 불러와 이어 쓸 수 있습니다.
+2. 평가를 보내면 서버가 문장 버전별로 요청을 처리합니다. 사용자는 평가 화면에서 진행 상태와 결과를 확인합니다.
+3. 평가 후 문장을 다시 다듬거나 다른 문장을 작성할 수 있습니다. 완성된 책은 라이브러리에서 목록과 상세 내용을 확인할 수 있습니다.
+
+| 화면·기능 | 확인할 코드 |
+| --- | --- |
+| 초안 저장과 이어 쓰기 | [문장 편집기](frontend/src/features/sentences/components/SentenceDraftEditor.tsx) |
+| 요청 상태와 평가 결과 | [평가 패널](frontend/src/features/sentences/components/SentenceEvaluationPanel.tsx) · [결과 화면](frontend/src/features/sentences/components/SentenceEvaluationResult.tsx) |
+| 문장 평가와 책 생성 연동 | [AI 서비스 라우트](ai-service/app/api/routes.py) · [평가 메시지 처리](ai-service/app/evaluation_mq.py) |
+| 책 조회 | [라이브러리 API](backend/src/main/java/com/ssafy/c206/backend/book/api/LibraryController.java) |
+
+### 주요 API
+
+| 요청 | 동작 |
+| --- | --- |
+| `POST /api/v1/sentences` | 새 문장의 초안 생성 |
+| `POST /api/v1/sentence-versions/{versionId}/evaluations` | 특정 문장 버전 평가 요청 |
+| `GET /api/v1/sentence-versions/{versionId}/evaluation` | 문장 버전별 평가 조회 |
+| `GET /api/v1/evaluation-usage/today` | 오늘의 평가 사용량 조회 |
+| `GET /api/v1/library/books` | 라이브러리 책 목록 조회 |
+
 ---
 
 ## 담당 역할
@@ -61,6 +84,19 @@
 | 문제 | 이전 문장의 AI 평가가 늦게 도착하면, 기다리는 동안 새로 쓴 문장이 결과 처리 과정에서 덮일 수 있었습니다. |
 | 처리 | 평가를 요청한 문장과 편집기의 현재 입력을 구분해, 이전 평가가 도착해도 이후 입력을 유지합니다. |
 | 확인할 코드 | [문장 편집기](frontend/src/features/sentences/components/SentenceDraftEditor.tsx) · [문장 평가 패널](frontend/src/features/sentences/components/SentenceEvaluationPanel.tsx) |
+
+### 대표 구현 · 비동기 평가 중 새 문장 보존
+
+1. 평가를 보내기 전에 저장되지 않은 글을 초안으로 저장합니다. 평가에 사용할 버전 ID와 당시 문장 내용을 요청 시점에 따로 기록합니다.
+2. 요청이 성공하면 평가 결과를 해당 버전으로 조회하도록 설정하고, 편집기를 이전 버전에서 분리합니다. 이때 URL의 `versionId`도 제거해 새로고침으로 이미 평가를 보낸 버전이 편집기에 다시 붙는 일을 막습니다.
+3. 사용자의 최신 입력과 제출한 내용을 비교합니다. 같은 글이 남아 있으면 편집기를 비우고, 이미 다른 내용을 입력했다면 그 문장을 유지합니다.
+4. 평가 요청에 실패하면 편집기 분리를 실행하지 않습니다. 사용자가 작성한 내용이 화면에 남아 다시 제출할 수 있습니다.
+
+| 확인 상황 | 예상 동작 |
+| --- | --- |
+| 제출 후 바로 다음 문장 작성 | 이전 평가 상태가 바뀌어도 다음 문장이 유지됩니다. |
+| 제출 이후 내용을 편집하지 않음 | 성공 후 편집기가 비워져 새 문장을 쓸 수 있습니다. |
+| 평가 요청 실패 | 초안과 현재 입력을 유지합니다. |
 
 ---
 
@@ -109,3 +145,9 @@ corepack pnpm dev
 ```
 
 프런트엔드는 기본 `http://localhost:5173`에서 열립니다. 원본 DB 덤프 없이 Flyway 마이그레이션으로 로컬 DB를 준비합니다.
+
+### 로컬에서 확인할 순서
+
+- `VITE_ENABLE_MSW=true`로 실행하면 로컬 백엔드와 AI 키 없이 모의 응답으로 문장 작성과 평가 UI를 살펴볼 수 있습니다.
+- 서비스 연동은 PostgreSQL·Redis·RabbitMQ와 AI 서비스를 시작한 후 진행합니다. 평가 요청, 평가 결과 조회, 결과 수신 중 입력 보존을 순서대로 확인합니다.
+- 프런트엔드에서 `corepack pnpm test`로 테스트를 실행할 수 있습니다. 문장 버전 API의 응답 처리는 [API 테스트](frontend/src/features/sentences/api.test.ts)에서 확인합니다.
